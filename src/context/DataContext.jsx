@@ -11,15 +11,30 @@ export const DataProvider = ({ children }) => {
   const [devices, setDevices] = useState([]);
   const [modalState, setModalState] = useState(null);
 
-  // Initialize from LocalStorage
+  // Initialize from LocalStorage and API
   useEffect(() => {
     const storedLogs = JSON.parse(localStorage.getItem('activityLogs')) || recentLogs;
-    const storedAlerts = JSON.parse(localStorage.getItem('alerts')) || mockAlerts;
     const storedDevices = JSON.parse(localStorage.getItem('hd_devices')) || initialTrusted;
 
     setLogs(storedLogs);
-    setAlerts(storedAlerts);
     setDevices(storedDevices);
+    
+    // Fetch alerts from backend
+    fetch('http://localhost:5000/api/alerts')
+      .then(res => res.json())
+      .then(data => {
+        if (data && Array.isArray(data) && data.length > 0) {
+          setAlerts(data);
+        } else {
+          // If empty, load mock
+          setAlerts(mockAlerts);
+        }
+      })
+      .catch(err => {
+        console.error('Failed to fetch alerts from backend:', err);
+        const storedAlerts = JSON.parse(localStorage.getItem('alerts')) || mockAlerts;
+        setAlerts(storedAlerts);
+      });
   }, []);
 
   // Save changes to localStorage
@@ -35,16 +50,43 @@ export const DataProvider = ({ children }) => {
     localStorage.setItem('hd_devices', JSON.stringify(devices));
   }, [devices]);
 
-  const resolveAlert = (id) => {
-    setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'Resolved' } : a));
+  const resolveAlert = async (id) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/alerts/${id}`, { method: 'PUT' });
+      if (res.ok) {
+        setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'Resolved', resolved: true } : a));
+      }
+    } catch (err) {
+      console.error('Failed to resolve alert on backend:', err);
+      // Fallback
+      setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'Resolved', resolved: true } : a));
+    }
   };
 
-  const resolveAllAlerts = () => {
-    setAlerts(prev => prev.map(a => ({ ...a, status: 'Resolved' })));
+  const resolveAllAlerts = async () => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/alerts/resolve-all`, { method: 'PUT' });
+      if (res.ok) {
+        setAlerts(prev => prev.map(a => ({ ...a, status: 'Resolved', resolved: true })));
+      }
+    } catch (err) {
+      console.error('Failed to resolve all alerts on backend:', err);
+      // Fallback
+      setAlerts(prev => prev.map(a => ({ ...a, status: 'Resolved', resolved: true })));
+    }
   };
 
-  const clearAlerts = () => {
-    setAlerts([]);
+  const clearAlerts = async () => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/alerts`, { method: 'DELETE' });
+      if (res.ok) {
+        setAlerts([]);
+      }
+    } catch (err) {
+      console.error('Failed to clear alerts on backend:', err);
+      // Fallback
+      setAlerts([]);
+    }
   };
 
   const markLogsResolved = (email) => {
@@ -55,8 +97,31 @@ export const DataProvider = ({ children }) => {
     setLogs(prev => [log, ...prev]);
   };
 
-  const addAlert = (alert) => {
-    setAlerts(prev => [alert, ...prev]);
+  const addAlert = async (alert) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/alerts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(alert)
+      });
+      
+      if (res.ok) {
+        const newAlert = await res.json();
+        setAlerts(prev => {
+          const updated = [newAlert, ...prev];
+          return updated.slice(0, 50); // limit to last 50
+        });
+      }
+    } catch (err) {
+      console.error('Failed to add alert to backend:', err);
+      // Fallback
+      setAlerts(prev => {
+        const updated = [alert, ...prev];
+        return updated.slice(0, 50);
+      });
+    }
   };
 
   const showModal = (title, message) => {
